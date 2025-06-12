@@ -7,15 +7,24 @@ Created on Wed Mar 27 15:13:45 2024
 
 import ufofinder
 
-#folder="2023 06 13-18"
-#folder="2023 08 10-16"
-#folder="Radar Grabs 2023 09 15 -23"
-#folder="Radar Grabs 2023 10 07 - 11"
-folder="Radar Grabs 2023 12 02-08"
-x_centre=990
-y_centre=950
-radius=929
-warp=0.989724175229854
+#update before running
+#folder = "Test"
+folder= "Radar Grabs 2025 02 24-02"
+
+#adjust these parameters based on result of scan_circle_new.py for each folder
+# subject to change whenever you have a different resolution, etc.
+# CAUTION: only use integers here except for warp
+# The center of the radar circle in image coordinates.
+x_centre=1000
+y_centre=951
+# Radius of the radar circle.
+radius=928
+# A vertical distortion correction factor (ellipse instead of circle).
+warp=0.990
+
+#algorithm parameters
+# DO NOT CHANGE! 
+# unless a training has been performed to improve performance
 hst=28
 rst=18
 hbf=0
@@ -27,10 +36,13 @@ lwr=8
 hue=42
 hi=20
 
+# Whether to draw results (e.g. circles around UFOs).
 draw=True
 lim=0
-egFile=100
+egFile=2
 
+# A tuple of thresholds and settings used for image analysis.
+# calculated by training the detector on annotated data
 pars = [hue,hi,mis,mia,maa,mid,lwr,hst,rst,hbf]
 
 ufofinder.predict(pars,folder,x_centre,y_centre,radius,warp,lim=lim,draw=draw,egFile=egFile)

@@ -10,17 +10,20 @@ import numpy as np, math, cv2, os, skimage.measure,pandas as pd,time,scipy.spati
 def predict(pars,folder,x_centre,y_centre,radius,warp,lim=101,draw=False,egFile=0):
     
     print("Predicting {}".format(pars))
-    hue,hi,mis,mia,maa,mid,lwr,hst,rst,hbf=pars
-    indir="O:/Tech_ECOS-OWF-Screening/Fugle-flagermus-havpattedyr/BIRDS/Ship_BasedSurveys/VerticalRadar/ScreenDumps/"+folder+"/"
-    outdir="O:/Tech_ECOS-OWF-Screening/Fugle-flagermus-havpattedyr/BIRDS/Ship_BasedSurveys/VerticalRadar/Predictions/"+folder+"/"
-    #set ellipse radius
-    radius2=int(radius*warp)
     
     # Record start time
     start_time = time.time()
     
+    hue,hi,mis,mia,maa,mid,lwr,hst,rst,hbf=pars
+    
+    indir=os.path.join("C:\\Users","au784040","Documents_C","NS1_Vert_Radar", "TestData", folder)
+    outdir=os.path.join("C:\\Users","au784040","Documents_C","NS1_Vert_Radar","Predictions", folder)
+    
     if not os.path.exists(outdir):
         os.makedirs(outdir)
+    
+    #set ellipse radius
+    radius2=int(radius*warp)
     
     # List all files in the directory ending with ".jpg"
     jpg_files = [f for f in os.listdir(indir) if f.lower().endswith(".jpg")]
@@ -31,16 +34,34 @@ def predict(pars,folder,x_centre,y_centre,radius,warp,lim=101,draw=False,egFile=
     
     if lim==0:
         lim=len(files)
+        count = 0
     
     if len(files)<lim:
-        raise ValueError("lim is higher then the number of jpgs in the directory")
+        raise ValueError("lim is higher than the number of jpgs in the directory")
     
     for file in files[:lim]:
-    
         print(file)
+
+        count+= 1
         
+        print(f"File {count} of {lim}")
+
         # Load the image
-        image = cv2.imread(indir+file)
+        image = cv2.imread(os.path.join(indir,file))
+
+        # --- Skip image if no blue pixels are present, i.e. radar not on---
+        hsv_img = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+        # Check for blue
+        lower_blue = np.array([100, 50, 50])
+        upper_blue = np.array([140, 255, 255])
+        blue_mask = cv2.inRange(hsv_img, lower_blue, upper_blue)
+        blue_pixel_count = np.sum(blue_mask > 0)
+
+        if blue_pixel_count < 50: #or green_pixel_count > 500:
+            print(f"Skipping {file}: blue missing or 'Radar Standby' detected.")
+            continue
+        # ------------------------------------------------
+
         image_masked = np.copy(image)
         image_angles = np.copy(image)
         
@@ -50,15 +71,15 @@ def predict(pars,folder,x_centre,y_centre,radius,warp,lim=101,draw=False,egFile=
         hls_image = cv2.cvtColor(image_masked, cv2.COLOR_BGR2HLS)
         #print(np.max(hls_image[:, :, 0]))
         
-        h = hls_image[:, :, 0]
-        s = hls_image[:, :, 2]
-        l = hls_image[:, :, 1]
+        h = hls_image[:, :, 0] #Hue
+        s = hls_image[:, :, 2] #Saturation
+        l = hls_image[:, :, 1] #Lightness
         l_x = 255-(2*np.abs(127.5-l.astype(float)))
         l_x = l_x.astype(np.uint8)
+        # Builds a "s_cone" (cone-shaped) filter to enhance yellow highlights.
         s_cone=np.minimum(s,l_x)
         
         #cv2.imwrite(outdir+"an_output_image_hue.png", h)
-        
         #cv2.imwrite(outdir+"an_output_image_s_cone.png", s_cone)
         
         s_below_min=s_cone<mis
@@ -69,11 +90,14 @@ def predict(pars,folder,x_centre,y_centre,radius,warp,lim=101,draw=False,egFile=
         
         h_th=np.logical_and(h>=hue-hi,h<=hue+hi).astype(int) * 255
         if file==files[egFile]:
-            cv2.imwrite(outdir+"an_output_image_relevant.png", h_th)
-         
+            cv2.imwrite(os.path.join(outdir, "an_output_image_relevant.png"), h_th)
+        
+        # ------------------------------------------------
+
         yellownesses=[]
         #angles=[90]
-        angles=[x / 2.0 for x in range(0, 720)]
+        angles=[x / 2.0 for x in range(0, 720)] # 0 to 360 degrees in 0.5-degree steps
+        #MAYBE: decrease number of angles to test?
         
         print("2: image loaded and colorspace converted   "+(str(time.time()-start_time)))
         
@@ -91,12 +115,14 @@ def predict(pars,folder,x_centre,y_centre,radius,warp,lim=101,draw=False,egFile=
             # Extract x and y coordinates separately
             x_coords, y_coords = coordinates_array[:, 0], coordinates_array[:, 1]
             
+            #mean intensity along the line
+            #Measures "yellowness" (high hue + saturation) to detect horizon lines (where radar beams hit sea level).
             yellowness=np.mean(h_th[y_coords, x_coords])
             
             # below is to plot the horizon lines
             if(yellowness>hst and file==files[egFile]):
                 #plot the line using cv2 functionality
-                color = (0, 0, int(yellowness))  # Green color (BGR format)
+                color = (0, 0, int(yellowness))  # Pure red color for horizon lines (BGR format)
                 # for item in color:
                 #     print(f"Item: {item}, Type: {type(item)}")
                 thickness = 2  # Thickness of the circle outline
@@ -104,6 +130,11 @@ def predict(pars,folder,x_centre,y_centre,radius,warp,lim=101,draw=False,egFile=
                 
             yellownesses=yellownesses+[np.round(yellowness)]
         
+        # if no horizon can be detected skip image (Radar likely not functioning)
+        if not np.any(np.array(yellownesses) > hst):
+            print(f"Skipping {file}: No strong yellowness => no horizon detected.")
+            continue  
+
         print("3: horizon lines detected   "+(str(time.time()-start_time)))
         
         horizon_r = angles[0:360][np.argmax(yellownesses[0:360])]
@@ -119,8 +150,11 @@ def predict(pars,folder,x_centre,y_centre,radius,warp,lim=101,draw=False,egFile=
         artefact_horizons=artefact_horizons['angle'].tolist()
         #print(artefact_horizons)
         
-        horizon_r_clean=angles[np.where(yellownesses>hst)[0][0]]-hbf/2 if np.any(yellownesses>hst) else 90
-        horizon_l_clean=angles[np.where(yellownesses>hst)[0][-1]]+hbf/2 if np.any(yellownesses>hst) else 270
+        # Use detected horizons ± half the horizon buffer for clean boundaries:
+        horizon_r_clean = horizon_r - hbf / 2
+        horizon_l_clean = horizon_l + hbf / 2
+        #horizon_r_clean=angles[np.where(yellownesses>hst)[0][0]]-hbf/2 if np.any(yellownesses>hst) else 90
+        #horizon_l_clean=angles[np.where(yellownesses>hst)[0][-1]]+hbf/2 if np.any(yellownesses>hst) else 270
         #print(horizon_r_clean)
         #print(horizon_l_clean)
         
@@ -131,6 +165,7 @@ def predict(pars,folder,x_centre,y_centre,radius,warp,lim=101,draw=False,egFile=
         
         circle_mask = np.zeros_like(image)
         # cv2.circle(circle_mask, (x_centre, y_centre), radius, (255, 255, 255), thickness=-1)
+        #ellipse centered at (x,y)
         cv2.ellipse(circle_mask, (x_centre, y_centre), (radius,radius2), 0, 0, 360, (255, 255, 255), thickness=-1)
         
         image_masked=np.copy(image)
@@ -139,7 +174,8 @@ def predict(pars,folder,x_centre,y_centre,radius,warp,lim=101,draw=False,egFile=
         print("4: circle mask generated   "+(str(time.time()-start_time)))
         
         horizon_mask=np.zeros_like(image)
-        #-90 to the start angle as the function thinks 0 is east. +270 to the second angle to add 360 while accounting for the east problem. Second angle must be larger than the first as drawing is always clockwise.
+        #-90 to the start angle as the function thinks 0 is east. +270 to the second angle to add 360 while accounting for the east problem. 
+        # Second angle must be larger than the first as drawing is always clockwise.
         cv2.ellipse(horizon_mask, (x_centre, y_centre), (radius,radius2), 0, adj_horizon_l-90, adj_horizon_r+270, (255, 255, 255), thickness=-1)
         
         #here we use an artificial horizon to quantify bad weather conditions
@@ -147,31 +183,34 @@ def predict(pars,folder,x_centre,y_centre,radius,warp,lim=101,draw=False,egFile=
         fake_horizon_l=290
         
         horizon_mask_2 = np.zeros_like(image)
+        # elliptical arc between left/right horizons
         cv2.ellipse(horizon_mask_2, (x_centre, y_centre), (radius,radius2), 0, fake_horizon_l-90, fake_horizon_r+270, (255, 255, 255), thickness=-1)
         
+        #Measures weather severity by checking red channel intensity in the radar horizon area.
         r[horizon_mask_2[:,:,0]==0]=0
         weather=np.percentile(r[horizon_mask_2[:,:,0]!=0],95)
-        if file==files[egFile]:
-            cv2.imwrite(outdir+"an_output_image_weather.png", r)
+         
         
         print("5: horizon masks generated   "+(str(time.time()-start_time)))
         
         #important - we remove the areas outside the from the hue mask, but not the areas below the horizon
         h_th[circle_mask[:,:,0]==0,]=0
         
+        #for one predefined file print some images
         if file==files[egFile]:
-            cv2.imwrite(outdir+"an_output_image_segments.png", h_th)
             # Save the image as JPEG
-            cv2.imwrite(outdir+"an_output_image_masked.png", image_masked)
-            # Save the image as JPEG
-            cv2.imwrite(outdir+"an_output_image_horizons.png", image_angles)
-            cv2.imwrite(outdir+"an_output_image_horizon_mask.png", horizon_mask)
+            cv2.imwrite(os.path.join(outdir, "an_output_image_weather.png"), r)
+            cv2.imwrite(os.path.join(outdir, "an_output_image_segments.png"), h_th)
+            cv2.imwrite(os.path.join(outdir, "an_output_image_masked.png"), image_masked)
+            cv2.imwrite(os.path.join(outdir, "an_output_image_horizons.png"), image_angles)
+            cv2.imwrite(os.path.join(outdir, "an_output_image_horizon_mask.png"), horizon_mask)
         
         #below may be useful when finding bad weather
         #valid=np.transpose(np.where(horizon_mask[:,:,0] > 0))
         #valid_r=np.percentile(image_masked[valid[:,0],valid[:,1],2], 95)
         #print(valid_r)
         
+        #Labels contiguous bright areas in h_th (thresholded hue image)
         image_ufos,n_ufos=skimage.measure.label(h_th,return_num=True)
         print("6: UFOs detected before filtering: {},     {}".format(n_ufos,str(time.time()-start_time)))
         
@@ -219,24 +258,53 @@ def predict(pars,folder,x_centre,y_centre,radius,warp,lim=101,draw=False,egFile=
             #image_with_alpha = cv2.merge([image, horizon_mask[:,:,0]])
             #print(image_with_alpha.shape)
             #cv2.imwrite(outdir+file.replace("jpg", "png"), image_with_alpha)
-            cv2.imwrite(outdir+file.replace("jpg", "png"), image)
+            cv2.imwrite(os.path.join(outdir, file.replace("jpg", "png")), image)
             
         print("8: ufos drawn and written to png (if draw = True)   "+(str(time.time()-start_time)))
         
-        if file==files[0]:
-            all_ufos=ufos.copy()
+        #old saving condition
+        # did not save weather information for images without 
+        #if file==files[0]:
+        #    all_ufos=ufos.copy()
+        #else:
+        #    all_ufos=pd.concat([all_ufos, ufos], ignore_index=True)
+
+        if ufos.empty:
+            ufos = pd.DataFrame({
+                'file': [file],
+                'horizon_l': [horizon_l],
+                'horizon_r': [horizon_r],
+                'weather_indicator': [weather],
+                'centroid-1': [np.nan],
+                'centroid-0': [np.nan],
+                'bbox-0': [np.nan],
+                'bbox-1': [np.nan],
+                'bbox-2': [np.nan],
+                'bbox-3': [np.nan],
+                'area': [np.nan],
+                'axis_major_length': [np.nan],
+                'axis_minor_length': [np.nan],
+                'distance': [np.nan],
+                'above_horizon': pd.Series([pd.NA], dtype="boolean"),
+                'angle': [np.nan],
+                'radial_artefact': pd.Series([pd.NA], dtype="boolean")
+            })
+
+        if 'all_ufos' not in locals():
+            all_ufos = ufos.copy()
         else:
-            all_ufos=pd.concat([all_ufos, ufos], ignore_index=True)
+            all_ufos = pd.concat([all_ufos, ufos], ignore_index=True)
     
-    all_ufos.to_csv(outdir+'detected_ufos.csv', index=False) 
+    all_ufos.to_csv(os.path.join(outdir, 'detected_ufos.csv'), index=False) 
     
     print("9: ufos written to csv   "+(str(time.time()-start_time)))
 
 def evaluate(folder,lim=101,egFile=0):
 
-    indir="O:/Tech_ECOS-OWF-Screening/Fugle-flagermus-havpattedyr/BIRDS/Ship_BasedSurveys/VerticalRadar/ScreenDumps/"+folder+"/"
-    outdir="O:/Tech_ECOS-OWF-Screening/Fugle-flagermus-havpattedyr/BIRDS/Ship_BasedSurveys/VerticalRadar/Predictions/"+folder+"/"
+    indir="O:/Tech_ECOS-all/TEO_IKP 2024-2025/Nordø Syd Fugle dataoverførsel/Vertikal Radar screendumps/"+folder+"/"
+    outdir="C:/Users/au784040/Documents_C/NS1_Vert_Radar/Predictions"+folder+"/"
     
+
     pred=pd.read_csv(outdir+"detected_ufos.csv")
     
     obs=pd.read_csv(r"O:\Tech_ECOS-OWF-Screening\Fugle-flagermus-havpattedyr\BIRDS\Ship_BasedSurveys\VerticalRadar\Annotations\RDN\project_20231007_final.csv")
