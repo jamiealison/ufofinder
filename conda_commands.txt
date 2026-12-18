@@ -1,0 +1,8 @@
+conda create --name ufofinder pandas=1.5.3 scipy=1.10.1 scikit-image=0.19.3
+conda activate ufofinder
+conda install spyder
+
+
+#below ensures the right pip is used...
+python -m pip install package_name
+conda list <pkgname>

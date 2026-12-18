@@ -16,9 +16,10 @@ As conda cannot install those packages.
 import numpy as np, miniball, math, cv2, scipy.ndimage, os
 
 #folder="2023 08 10-16"
-folder="Radar Grabs 2023 10 07 - 11"
-indir="O:/Tech_ECOS-OWF-Screening/Fugle-flagermus-havpattedyr/BIRDS/Ship_BasedSurveys/VerticalRadar/ScreenDumps/"+folder+"/"
-outdir="O:/Tech_ECOS-OWF-Screening/Fugle-flagermus-havpattedyr/BIRDS/Ship_BasedSurveys/VerticalRadar/Predictions/"+folder+"/"
+folder="Radar Grabs 2024 10 23-30 alle"
+indir=os.path.join("C:\\Users","au784040","Documents_C","NS1_Vert_Radar", "TestData", folder)
+outdir=os.path.join("C:\\Users","au784040","Documents_C","NS1_Vert_Radar","Predictions", folder)
+
 
 # List all files in the directory ending with ".jpg"
 jpg_files = [f for f in os.listdir(indir) if f.lower().endswith(".jpg")]
@@ -30,12 +31,12 @@ for file in files:
     
     print(file)
     # Load the image
-    image = cv2.imread(indir+file)
+    image = cv2.imread(os.path.join(indir,file))
     
     #eventually this probably needs to involve rolling through the images and using
     #an evolving background model?
     #it could be stored as a transparency layer on each image?
-    this_blue = np.all((image >= [100,0,0]) & (image <= [120,1,1]), axis=-1)
+    this_blue = np.all((image >= [60,0,0]) & (image <= [140,1,1]), axis=-1)
     this_green = np.all((image >= [100,100,30]) & (image <= [150,150,70]), axis=-1)
     if file==files[0]:
         mask = np.copy(this_blue)
@@ -55,6 +56,9 @@ mask_shrink=scipy.ndimage.binary_erosion(mask)
 mask_edge=mask!=mask_shrink
 mask_edge_disp=(mask_edge * 255).astype(np.uint8)
 cv2.namedWindow("Image", cv2.WINDOW_NORMAL)
+mask_disp=(mask * 255).astype(np.uint8)
+cv2.imshow("Image", mask_disp)
+cv2.waitKey()
 cv2.imshow("Image", mask_edge_disp)
 cv2.waitKey()
 
